@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>阿吉拉屎主人接大便大作戰（排行榜版）</title>
+<style>
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body {
+    margin: 0;
+    padding: 0;
+    background: linear-gradient(135deg, #fdf6ec 0%, #f3e5d0 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    overflow: hidden;
+  }
+  #game-container {
+    position: relative;
+    width: 100%;
+    max-width: 640px;
+    padding: 12px;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    background-color: #fffdf9;
+    border: 4px solid #3b281c;
+    border-radius: 20px;
+    box-shadow: 0 12px 30px rgba(59, 40, 28, 0.16);
+    cursor: pointer;
+  }
+  .instructions {
+    margin-top: 10px;
+    text-align: center;
+    color: #5c4332;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.55;
+  }
+  .highlight {
+    color: #b45309;
+    background: #fef3c7;
+    padding: 1px 8px;
+    border-radius: 8px;
+    border: 2px solid #d97706;
+  }
+  /* 玩家名稱輸入彈窗（入榜時顯示） */
+  #name-modal {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #fffdf9;
+    border: 4px solid #3b281c;
+    border-radius: 20px;
+    padding: 20px 24px;
+    width: 82%;
+    max-width: 360px;
+    text-align: center;
+    box-shadow: 0 14px 35px rgba(59, 40, 28, 0.35);
+    z-index: 20;
+  }
+  #name-modal h3 {
+    margin: 0 0 8px 0;
+    color: #9a3412;
+    font-size: 20px;
+  }
+  #name-modal p {
+    margin: 0 0 14px 0;
+    color: #5c4332;
+    font-size: 15px;
+    font-weight: bold;
+  }
+  #player-name-input {
+    width: 100%;
+    padding: 10px 12px;
+    font-size: 16px;
+    font-weight: bold;
+    color: #3b281c;
+    background: #fef3c7;
+    border: 2.5px solid #d97706;
+    border-radius: 10px;
+    outline: none;
+    text-align: center;
+    margin-bottom: 14px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #save-score-btn {
+    background: #f59e0b;
+    color: #ffffff;
+    border: 2.5px solid #3b281c;
+    border-radius: 12px;
+    padding: 9px 22px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #3b281c;
+  }
+  #save-score-btn:active {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 #3b281c;
+  }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="gameCanvas" width="600" height="520"></canvas>
+
+  <div id="name-modal">
+    <h3>🎉 恭喜登上撿屎英雄榜！ 🎉</h3>
+    <p id="modal-score-text">本次接到了 0 坨大便！</p>
+    <input type="text" id="player-name-input" maxlength="10" placeholder="輸入你的名字（最多10字）" value="阿吉的主人" />
+    <button id="save-score-btn">登錄排行榜</button>
+  </div>
+
+  <div class="instructions">
+    操作方式：移動 <span class="highlight">滑鼠 / 手指拖曳</span> 或按 <span class="highlight">← → 方向鍵</span> 移動主人<br>
+    💩 拿拾便袋接住阿吉的大便！ ｜ ❌ 漏接 3 坨地板就髒掉啦！
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const nameModal = document.getElementById('name-modal');
+const nameInput = document.getElementById('player-name-input');
+const saveScoreBtn = document.getElementById('save-score-btn');
+const modalScoreText = document.getElementById('modal-score-text');
+
+const INK = '#3b281c';
+const groundY = 465;
+
+let caughtCount = 0;
+let missedCount = 0;
+const maxMiss = 3;
+let isGameStarted = false;
+let isGameOver = false;
+let isEnteringName = false;
+let latestRankIndex = -1;
+let frameCount = 0;
+
+const keys = { left: false, right: false };
+
+// 排行榜系統（儲存於瀏覽器 localStorage，最多保留前 5 名）
+const STORAGE_KEY = 'ajiPoopCatcherLeaderboard_v1';
+
+function getDefaultLeaderboard() {
+  return [
+    { name: '資深鏟屎官', score: 25, date: '預設紀錄' },
+    { name: '公園散步王', score: 18, date: '預設紀錄' },
+    { name: '手速小幫手', score: 12, date: '預設紀錄' },
+    { name: '新手撿便員', score: 7, date: '預設紀錄' },
+    { name: '阿吉好朋友', score: 3, date: '預設紀錄' }
+  ];
+}
+
+function loadLeaderboard() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const def = getDefaultLeaderboard();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(def));
+      return def;
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : getDefaultLeaderboard();
+  } catch (e) {
+    return getDefaultLeaderboard();
+  }
+}
+
+function saveLeaderboard(list) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+let leaderboard = loadLeaderboard();
+
+function getHighScore() {
+  return leaderboard.length > 0 ? leaderboard[0].score : 0;
+}
+
+function checkQualifiesForLeaderboard(score) {
+  if (score <= 0) return false;
+  if (leaderboard.length < 5) return true;
+  return score > leaderboard[leaderboard.length - 1].score;
+}
+
+function addScoreToLeaderboard(playerName, score) {
+  const cleanName = (playerName || '').trim() || '神秘鏟屎官';
+  const now = new Date();
+  const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
+  const entry = { name: cleanName, score: score, date: dateStr, isNew: true };
+
+  leaderboard.forEach(item => { delete item.isNew; });
+  leaderboard.push(entry);
+  leaderboard.sort((a, b) => b.score - a.score);
+  leaderboard = leaderboard.slice(0, 5);
+  latestRankIndex = leaderboard.findIndex(item => item.isNew);
+  saveLeaderboard(leaderboard);
+}
+
+saveScoreBtn.addEventListener('click', () => {
+  addScoreToLeaderboard(nameInput.value, caughtCount);
+  nameModal.style.display = 'none';
+  isEnteringName = false;
+});
+
+nameInput.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') {
+    saveScoreBtn.click();
+  }
+});
+
+function roundRectPath(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+const aji = {
+  x: 300,
+  y: 92,
+  targetX: 300,
+  speed: 2.8,
+  dir: 1,
+  squatTimer: 0,
+  nextPoopTimer: 70,
+
+  update() {
+    if (this.squatTimer > 0) {
+      this.squatTimer--;
+      return;
+    }
+
+    const dx = this.targetX - this.x;
+    if (Math.abs(dx) < 8) {
+      this.targetX = 85 + Math.random() * (canvas.width - 170);
+    } else {
+      this.dir = dx > 0 ? 1 : -1;
+      this.x += this.dir * this.speed;
+    }
+
+    this.nextPoopTimer--;
+    if (this.nextPoopTimer <= 0) {
+      this.squatTimer = 28;
+      const buttX = this.dir === 1 ? this.x - 24 : this.x + 24;
+      const isGolden = Math.random() < 0.16;
+      poops.push({
+        x: buttX,
+        y: this.y + 16,
+        vy: 2.3 + Math.min(3.5, caughtCount * 0.08),
+        radius: 15,
+        isGolden: isGolden,
+        splatted: false
+      });
+
+      const minInterval = Math.max(36, 85 - caughtCount * 1.4);
+      this.nextPoopTimer = minInterval + Math.random() * 35;
+      this.speed = Math.min(5.2, 2.8 + caughtCount * 0.06);
+    }
+  },
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    if (this.dir === -1) {
+      ctx.scale(-1, 1);
+    }
+
+    const isSquatting = this.squatTimer > 0;
+    const walkCycle = frameCount * 0.32;
+    const bounceY = isSquatting ? 5 : Math.abs(Math.sin(walkCycle)) * -2.5;
+
+    ctx.translate(0, bounceY);
+
+    const furDark = '#262322';
+    const whiteFur = '#f5f5f4';
+    const silverFur = '#d6d3d1';
+
+    ctx.save();
+    ctx.translate(-22, -2);
+    const tailWag = isSquatting
+      ? -0.35 + Math.sin(frameCount * 0.9) * 0.12
+      : Math.sin(frameCount * 0.25) * 0.2;
+    ctx.rotate(tailWag);
+    ctx.fillStyle = furDark;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(2, 3);
+    ctx.quadraticCurveTo(-13, -2, -15, -20);
+    ctx.quadraticCurveTo(-12, -25, -8, -20);
+    ctx.quadraticCurveTo(-5, -7, 4, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    function drawLeg(lx, ly, angle, isFar, squatBend) {
+      ctx.save();
+      ctx.translate(lx, ly);
+      ctx.rotate(angle + squatBend);
+      ctx.fillStyle = isFar ? '#1c1917' : furDark;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      roundRectPath(-4, 0, 8, squatBend !== 0 ? 17 : 20, 4);
+      ctx.fill();
+      ctx.stroke();
+      roundRectPath(-4.2, squatBend !== 0 ? 12 : 15, 10, 6.5, 3.2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const backAngle = isSquatting ? 0.35 : Math.sin(walkCycle) * 0.45;
+    const frontAngle = isSquatting ? -0.15 : Math.cos(walkCycle) * 0.45;
+
+    drawLeg(-14, 7, backAngle, true, isSquatting ? 0.25 : 0);
+    drawLeg(12, 7, frontAngle, true, 0);
+
+    ctx.save();
+    if (isSquatting) ctx.rotate(0.14);
+    ctx.fillStyle = furDark;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-22, -4);
+    ctx.quadraticCurveTo(-2, isSquatting ? -13 : -9, 19, -6);
+    ctx.quadraticCurveTo(25, 4, 16, 12);
+    ctx.quadraticCurveTo(2, 12, -15, 9);
+    ctx.quadraticCurveTo(-25, 7, -22, -4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = whiteFur;
+    ctx.beginPath();
+    ctx.ellipse(19, 4, 7, 10, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.moveTo(-22, -4);
+    ctx.quadraticCurveTo(-2, isSquatting ? -13 : -9, 19, -6);
+    ctx.quadraticCurveTo(25, 4, 16, 12);
+    ctx.quadraticCurveTo(2, 12, -15, 9);
+    ctx.quadraticCurveTo(-25, 7, -22, -4);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+
+    drawLeg(-11, 8, isSquatting ? 0.35 : -Math.sin(walkCycle) * 0.45, false, isSquatting ? 0.25 : 0);
+    drawLeg(14, 8, isSquatting ? -0.15 : -Math.cos(walkCycle) * 0.45, false, 0);
+
+    ctx.save();
+    ctx.translate(15, -5);
+    ctx.rotate(0.5);
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    roundRectPath(-3.2, -10, 6.5, 20, 3.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(22, 5, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(18, -14);
+
+    ctx.fillStyle = '#1c1917';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(2, -9);
+    ctx.lineTo(7, -24);
+    ctx.lineTo(12, -7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = furDark;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-11, 7);
+    ctx.quadraticCurveTo(-14, -12, 1, -13);
+    ctx.quadraticCurveTo(10, -13, 13, -4);
+    ctx.lineTo(12, 8);
+    ctx.quadraticCurveTo(0, 13, -11, 7);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = silverFur;
+    ctx.beginPath();
+    ctx.arc(7, 5, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+
+    ctx.fillStyle = whiteFur;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(7, -4);
+    ctx.lineTo(22, -2.5);
+    ctx.quadraticCurveTo(26, -2, 26, 2.2);
+    ctx.quadraticCurveTo(26, 7, 20, 7.5);
+    ctx.lineTo(6, 7.5);
+    ctx.quadraticCurveTo(3, 2, 7, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.ellipse(24.5, -0.5, 3.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = whiteFur;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(5, -8.5, 4, 2, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    if (isSquatting) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(4, -5);
+      ctx.lineTo(8, -3);
+      ctx.lineTo(4, -1);
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(-4, -5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(6.5, -3, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1c1917';
+      ctx.beginPath();
+      ctx.arc(7.5, -3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(8.3, -4, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = furDark;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-7, -7);
+    ctx.quadraticCurveTo(-8, -22, -4, -28);
+    ctx.quadraticCurveTo(0, -21, 2, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+    ctx.restore();
+  }
+};
+
+const owner = {
+  x: 300,
+  y: groundY - 68,
+  width: 78,
+  speed: 8.5,
+  bagBounce: 0,
+
+  update() {
+    if (keys.left) this.x -= this.speed;
+    if (keys.right) this.x += this.speed;
+
+    if (this.x < 50) this.x = 50;
+    if (this.x > canvas.width - 50) this.x = canvas.width - 50;
+
+    if (this.bagBounce > 0) this.bagBounce -= 0.15;
+  },
+
+  getCatchBox() {
+    return {
+      x: this.x - 32,
+      y: this.y - 6,
+      w: 64,
+      h: 22
+    };
+  },
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+
+    ctx.fillStyle = 'rgba(59, 40, 28, 0.15)';
+    ctx.beginPath();
+    ctx.ellipse(0, 68, 32, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#3b82f6';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    roundRectPath(-15, 38, 12, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+    roundRectPath(3, 38, 12, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    roundRectPath(-17, 59, 15, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+    roundRectPath(2, 59, 15, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    roundRectPath(-20, 8, 40, 34, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#fde68a';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, -8, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#5c4033';
+    ctx.beginPath();
+    ctx.arc(0, -11, 16.5, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.quadraticCurveTo(8, -14, 0, -16);
+    ctx.quadraticCurveTo(-8, -14, -16.5, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(-6, -8, 2.2, 0, Math.PI * 2);
+    ctx.arc(6, -8, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(-9, -4, 3, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(9, -4, 3, 1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, -4, 3.5, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    const scaleX = 1 + Math.sin(this.bagBounce * Math.PI) * 0.16;
+    const scaleY = 1 - Math.sin(this.bagBounce * Math.PI) * 0.14;
+
+    ctx.save();
+    ctx.translate(0, 6);
+    ctx.scale(scaleX, scaleY);
+
+    ctx.fillStyle = '#34d399';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-28, -8);
+    ctx.lineTo(28, -8);
+    ctx.lineTo(24, 24);
+    ctx.quadraticCurveTo(0, 28, -24, 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#a7f3d0';
+    roundRectPath(-31, -12, 62, 8, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('拾便袋', 0, 12);
+
+    ctx.restore();
+
+    ctx.fillStyle = '#fde68a';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.arc(-28, 2, 5.5, 0, Math.PI * 2);
+    ctx.arc(28, 2, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+};
+
+let poops = [];
+let splats = [];
+let floatingTexts = [];
+let clouds = [
+  { x: 110, y: 55, speed: 0.35 },
+  { x: 420, y: 78, speed: 0.5 }
+];
+
+function drawFallingPoop(p) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+
+  const w = 32;
+  const h = 30;
+  ctx.translate(-w / 2, -h / 2);
+
+  ctx.fillStyle = p.isGolden ? '#f59e0b' : '#854d0e';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+
+  roundRectPath(0, h * 0.6, w, h * 0.4, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  roundRectPath(w * 0.14, h * 0.32, w * 0.72, h * 0.34, 7);
+  ctx.fill();
+  ctx.stroke();
+
+  roundRectPath(w * 0.28, h * 0.1, w * 0.44, h * 0.26, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(w * 0.46, 0);
+  ctx.lineTo(w * 0.62, h * 0.13);
+  ctx.lineTo(w * 0.34, h * 0.13);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = p.isGolden ? '#fef08a' : '#a16207';
+  roundRectPath(w * 0.15, h * 0.68, w * 0.28, h * 0.13, 3);
+  ctx.fill();
+
+  if (p.isGolden) {
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('✨', -6, 6);
+    ctx.fillText('✨', w - 4, 24);
+  }
+
+  ctx.restore();
+}
+
+function drawScene() {
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+  skyGrad.addColorStop(0, '#e0f2fe');
+  skyGrad.addColorStop(1, '#fffdf9');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, canvas.width, groundY);
+
+  clouds.forEach(c => {
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 16, Math.PI * 0.7, Math.PI * 1.85);
+    ctx.arc(c.x + 17, c.y - 6, 20, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.arc(c.x + 36, c.y, 15, Math.PI * 1.2, Math.PI * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    c.x -= c.speed;
+    if (c.x < -60) c.x = canvas.width + 60;
+  });
+
+  ctx.fillStyle = '#dcfce7';
+  ctx.strokeStyle = '#86efac';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-10, groundY);
+  ctx.quadraticCurveTo(160, groundY - 55, 340, groundY);
+  ctx.quadraticCurveTo(480, groundY - 45, 610, groundY);
+  ctx.fill();
+  ctx.stroke();
+
+  const bridgeY = 122;
+  ctx.fillStyle = '#d97706';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.2;
+  for (let rx = 25; rx < canvas.width; rx += 55) {
+    roundRectPath(rx, bridgeY - 22, 8, 22, 3);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#f59e0b';
+  roundRectPath(-5, bridgeY - 18, canvas.width + 10, 6, 3);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#b45309';
+  roundRectPath(-5, bridgeY, canvas.width + 10, 12, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#84cc16';
+  ctx.fillRect(0, groundY, canvas.width, 10);
+
+  ctx.fillStyle = '#f5f5f4';
+  ctx.fillRect(0, groundY + 10, canvas.width, canvas.height - groundY - 10);
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  ctx.lineTo(canvas.width, groundY);
+  ctx.moveTo(0, groundY + 10);
+  ctx.lineTo(canvas.width, groundY + 10);
+  ctx.stroke();
+
+  splats.forEach(s => {
+    ctx.save();
+    ctx.translate(s.x, groundY);
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 18, 6, 0, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function addFloatingText(text, x, y, color = '#15803d') {
+  floatingTexts.push({ text, x, y, alpha: 1, dy: -1.5, color });
+}
+
+function resetGame() {
+  if (isEnteringName) return;
+  poops = [];
+  splats = [];
+  floatingTexts = [];
+  caughtCount = 0;
+  missedCount = 0;
+  latestRankIndex = -1;
+  aji.x = 300;
+  aji.targetX = 300;
+  aji.speed = 2.8;
+  aji.squatTimer = 0;
+  aji.nextPoopTimer = 45;
+  owner.x = 300;
+  isGameOver = false;
+  isGameStarted = true;
+  frameCount = 0;
+}
+
+// 繪製前五名排行榜卡片
+function drawLeaderboardCard(startX, startY, cardWidth) {
+  const rowH = 34;
+  const headerH = 38;
+  const cardH = headerH + leaderboard.length * rowH + 12;
+
+  ctx.fillStyle = '#fef3c7';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.5;
+  roundRectPath(startX, startY, cardWidth, cardH, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // 標題列
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.roundRect(startX + 1.5, startY + 1.5, cardWidth - 3, headerH - 2, [12, 12, 0, 0]);
+  ctx.fill();
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(startX, startY + headerH);
+  ctx.lineTo(startX + cardWidth, startY + headerH);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('🏆 撿屎英雄排行榜 TOP 5 🏆', startX + cardWidth / 2, startY + 25);
+
+  const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+
+  leaderboard.forEach((item, idx) => {
+    const rowY = startY + headerH + 6 + idx * rowH;
+
+    // 若為本次新上榜，加上亮眼高亮底色
+    if (idx === latestRankIndex) {
+      ctx.fillStyle = '#fde68a';
+      roundRectPath(startX + 10, rowY, cardWidth - 20, rowH - 4, 8);
+      ctx.fill();
+    }
+
+    ctx.textAlign = 'left';
+    ctx.font = idx === latestRankIndex ? 'bold 15px sans-serif' : '15px sans-serif';
+    ctx.fillStyle = INK;
+    ctx.fillText(`${medals[idx]}  ${item.name}`, startX + 20, rowY + 21);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#9a3412';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`${item.score} 坨 💩`, startX + cardWidth - 22, rowY + 21);
+  });
+}
+
+function drawUI() {
+  const highCaught = getHighScore();
+
+  // 左上角：漏接容忍度
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillStyle = INK;
+  let cleanHearts = '';
+  for (let i = 0; i < maxMiss; i++) {
+    cleanHearts += i < (maxMiss - missedCount) ? '✨' : '💩';
+  }
+  ctx.fillText(`地板整潔度: ${cleanHearts}`, 18, 34);
+
+  // 右上角：接到大便數量
+  ctx.textAlign = 'right';
+  ctx.fillText(`🛍️ 接到大便: ${caughtCount} 坨 ｜ 最高紀錄: ${highCaught} 坨`, canvas.width - 18, 34);
+
+  // 開場畫面（顯示遊戲說明 + 排行榜預覽）
+  if (!isGameStarted) {
+    ctx.fillStyle = 'rgba(255, 253, 249, 0.90)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🐕 阿吉拉屎・主人接大便大作戰 🛍️', canvas.width / 2, 65);
+
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = '#5c4332';
+    ctx.fillText('14 歲的阿吉在棧道上散步，隨時會蹲下來解放！快拿拾便袋接住吧！', canvas.width / 2, 98);
+
+    // 顯示排行榜
+    drawLeaderboardCard(100, 122, 400);
+
+    ctx.fillStyle = '#b45309';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText('👉 點擊畫面或按 [空白鍵] 開始挑戰 👈', canvas.width / 2, 385);
+  }
+
+  // 結算畫面（保留原結尾標題 + 本次成績 + 排行榜）
+  if (isGameOver) {
+    ctx.fillStyle = 'rgba(59, 40, 28, 0.68)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#fffdf9';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    roundRectPath(55, 38, 490, 442, 20);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9a3412';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('💩 主人漏接三次啦！回去再練練 💩', canvas.width / 2, 86);
+
+    ctx.fillStyle = '#b45309';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`🛍️ 主人這次成功幫阿吉接到了 ${caughtCount} 坨大便！`, canvas.width / 2, 124);
+
+    // 繪製前五名排行榜
+    drawLeaderboardCard(95, 145, 410);
+
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText('點擊畫面或按 [空白鍵] 再陪阿吉散步一次', canvas.width / 2, 452);
+  }
+}
+
+function gameLoop() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  frameCount++;
+
+  drawScene();
+
+  if (isGameStarted && !isGameOver) {
+    aji.update();
+    owner.update();
+
+    const catchBox = owner.getCatchBox();
+
+    for (let i = poops.length - 1; i >= 0; i--) {
+      const p = poops[i];
+      p.y += p.vy;
+      drawFallingPoop(p);
+
+      if (
+        p.x > catchBox.x &&
+        p.x < catchBox.x + catchBox.w &&
+        p.y + p.radius > catchBox.y &&
+        p.y - p.radius < catchBox.y + catchBox.h
+      ) {
+        const gain = p.isGolden ? 2 : 1;
+        caughtCount += gain;
+        owner.bagBounce = 1;
+        addFloatingText(
+          p.isGolden ? '黃金便便 +2！✨' : '接到了！+1 🛍️',
+          owner.x,
+          owner.y - 20,
+          p.isGolden ? '#d97706' : '#15803d'
+        );
+        poops.splice(i, 1);
+        continue;
+      }
+
+      if (p.y + p.radius >= groundY) {
+        missedCount += 1;
+        splats.push({ x: p.x });
+        addFloatingText('啪唧！漏接了 💩', p.x, groundY - 22, '#dc2626');
+        poops.splice(i, 1);
+
+        if (missedCount >= maxMiss) {
+          isGameOver = true;
+          if (checkQualifiesForLeaderboard(caughtCount)) {
+            isEnteringName = true;
+            modalScoreText.textContent = `本次成功接到了 ${caughtCount} 坨大便！`;
+            nameModal.style.display = 'block';
+            setTimeout(() => nameInput.focus(), 50);
+          }
+        }
+      }
+    }
+  }
+
+  aji.draw();
+  owner.draw();
+
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const ft = floatingTexts[i];
+    ft.y += ft.dy;
+    ft.alpha -= 0.022;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, ft.alpha);
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 17px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
+    if (ft.alpha <= 0) floatingTexts.splice(i, 1);
+  }
+
+  drawUI();
+  requestAnimationFrame(gameLoop);
+}
+
+function moveOwnerByClientX(clientX) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const canvasX = (clientX - rect.left) * scaleX;
+  owner.x = Math.max(50, Math.min(canvas.width - 50, canvasX));
+}
+
+canvas.addEventListener('mousemove', (e) => {
+  if (isGameStarted && !isGameOver) {
+    moveOwnerByClientX(e.clientX);
+  }
+});
+
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (isGameStarted && !isGameOver && e.touches.length > 0) {
+    moveOwnerByClientX(e.touches[0].clientX);
+  }
+}, { passive: false });
+
+canvas.addEventListener('mousedown', (e) => {
+  if (isEnteringName) return;
+  if (!isGameStarted || isGameOver) {
+    resetGame();
+  } else {
+    moveOwnerByClientX(e.clientX);
+  }
+});
+
+canvas.addEventListener('touchstart', (e) => {
+  if (isEnteringName) return;
+  e.preventDefault();
+  if (!isGameStarted || isGameOver) {
+    resetGame();
+  } else if (e.touches.length > 0) {
+    moveOwnerByClientX(e.touches[0].clientX);
+  }
+}, { passive: false });
+
+window.addEventListener('keydown', (e) => {
+  if (isEnteringName) return;
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+  if (e.code === 'Space' && (!isGameStarted || isGameOver)) {
+    e.preventDefault();
+    resetGame();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+});
+
+gameLoop();
+</script>
+</body>
+</html>
