@@ -6,6 +6,7 @@ My public pages, served by GitHub Pages at https://allen0117.github.io/
 |--------|----------|
 | `games/` | Games |
 | `travel/` | Travel guides |
+| `animation/` | Animations |
 
 ## Add a project
 
